@@ -760,12 +760,17 @@ export default defineComponent({
     }, 16);
     provide(TABLE_VALIDATION_ROW_HEIGHT_KEY, scheduleSyncValidationRowHeight);
 
-    let _height = 0;
+    let _width = 0;
     const resizeObserver = new ResizeObserver((entries) => {
       const target = entries.find((e) => e.target === tableContentElement.value);
 
       if (target) {
-        const { height } = target.contentRect;
+        // 只按表格实际可用宽度判断是否需要重算列宽。搜索区展开/收起等仅高度变化
+        // 不应触发 refreshColumn：vxe 会重写所有列宽，行数多时导致整表样式重算。
+        const bodyWrapper = tableContentElement.value?.querySelector<HTMLElement>(
+          '.vxe-table--main-wrapper .vxe-table--body-wrapper'
+        );
+        const width = bodyWrapper?.clientWidth || target.contentRect.width;
         const inPopupContainer =
           Array.from(document.querySelectorAll(`.${DEFAULT_PREFIX}-drawer`))?.some((el) =>
             el?.contains?.(tableContentElement.value)
@@ -774,8 +779,8 @@ export default defineComponent({
             el?.contains?.(tableContentElement.value)
           );
 
-        if (_height !== height || inPopupContainer) {
-          _height = height;
+        if (_width !== width || inPopupContainer) {
+          _width = width;
 
           table.value?.refreshColumn();
         }
