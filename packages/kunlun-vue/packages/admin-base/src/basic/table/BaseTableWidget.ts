@@ -93,12 +93,23 @@ export class BaseTableWidget<
   @Widget.Provide()
   protected getFieldWidgetComponent: FieldWidgetComponentFunction | undefined;
 
+  /**
+   * 用户点击行/表头触发的选中变更由 vxe 自身完成，无需再次回写 vxe 表格实例。
+   * 注意：activeRecords 仍然通过 reloadActiveRecords 更新并提交给 BaseView / ActionWidget，
+   * 这里仅跳过回写 vxe 选中态（resetCheckboxRow）；否则大数据量全选会对同一批行
+   * clear + set 两遍，额外触发 DOM 更新与样式重算。
+   */
+  private skipTableInstanceSelectionSync = false;
+
   public reloadActiveRecords(records: ActiveRecords | undefined) {
     super.reloadActiveRecords(records);
     this.reloadTableInstanceActiveRecords();
   }
 
   protected reloadTableInstanceActiveRecords() {
+    if (this.skipTableInstanceSelectionSync) {
+      return;
+    }
     switch (this.selectMode) {
       case ListSelectMode.checkbox:
         this.tableInstance?.resetCheckboxRow(this.activeRecords || []);
@@ -112,6 +123,16 @@ export class BaseTableWidget<
         }
         break;
       }
+    }
+  }
+
+  private withSkipTableInstanceSelectionSync(action: () => void) {
+    const previous = this.skipTableInstanceSelectionSync;
+    this.skipTableInstanceSelectionSync = true;
+    try {
+      action();
+    } finally {
+      this.skipTableInstanceSelectionSync = previous;
     }
   }
 
@@ -1389,7 +1410,9 @@ export class BaseTableWidget<
       this.enabledGroupView && Array.isArray(data)
         ? data.filter((record) => !record[GROUP_TREE_KEY.CHILDREN_KEY])
         : data;
-    super.onCheckedChange(records, event);
+    this.withSkipTableInstanceSelectionSync(() => {
+      super.onCheckedChange(records, event);
+    });
   }
 
   @Widget.Method()
@@ -1399,9 +1422,13 @@ export class BaseTableWidget<
         this.enabledGroupView && Array.isArray(data)
           ? data.filter((record) => !record[GROUP_TREE_KEY.CHILDREN_KEY])
           : data;
-      super.onCheckedAllChange(selected, records, event);
+      this.withSkipTableInstanceSelectionSync(() => {
+        super.onCheckedAllChange(selected, records, event);
+      });
     } else {
-      super.onCheckedAllChange(selected, data, event);
+      this.withSkipTableInstanceSelectionSync(() => {
+        super.onCheckedAllChange(selected, data, event);
+      });
     }
   }
 
