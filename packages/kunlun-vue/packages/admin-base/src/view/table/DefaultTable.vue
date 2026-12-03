@@ -702,34 +702,41 @@ export default defineComponent({
       }
 
       nextTick(() => {
-        const rows = tableEle.querySelectorAll<HTMLElement>('.vxe-table--main-wrapper .vxe-table--body .vxe-body--row');
-
-        const leftFixedRows = tableEle.querySelectorAll<HTMLElement>(
-          '.vxe-table--fixed-wrapper .vxe-table--fixed-right-wrapper .vxe-body--row'
+        const rows = Array.from(
+          tableEle.querySelectorAll<HTMLElement>('.vxe-table--main-wrapper .vxe-table--body .vxe-body--row')
         );
 
-        const rightFixedRows = tableEle.querySelectorAll<HTMLElement>(
-          '.vxe-table--fixed-wrapper .vxe-table--fixed-left-wrapper .vxe-body--row'
+        const leftFixedRows = Array.from(
+          tableEle.querySelectorAll<HTMLElement>(
+            '.vxe-table--fixed-wrapper .vxe-table--fixed-right-wrapper .vxe-body--row'
+          )
         );
 
+        const rightFixedRows = Array.from(
+          tableEle.querySelectorAll<HTMLElement>(
+            '.vxe-table--fixed-wrapper .vxe-table--fixed-left-wrapper .vxe-body--row'
+          )
+        );
+
+        // 先统一重置为 auto（只写），再统一读取高度，最后统一回写，
+        // 避免逐行“写 -> 读”交替导致每行都触发一次强制布局（大数据量刷新时表现为长时间样式重算）。
         rows.forEach((row, index) => {
           row.style.height = 'auto';
-          const height = row.clientHeight;
+          leftFixedRows[index] && (leftFixedRows[index].style.height = 'auto');
+          rightFixedRows[index] && (rightFixedRows[index].style.height = 'auto');
+        });
+        const heights = rows.map((row) => row.clientHeight);
+        const leftHeights = leftFixedRows.map((row) => row.clientHeight);
+        const rightHeights = rightFixedRows.map((row) => row.clientHeight);
+        const minLineHeight = props.minLineHeight || 0;
 
+        rows.forEach((row, index) => {
+          const height = heights[index] || 0;
           const leftFixedRow = leftFixedRows[index];
           const rightFixedRow = rightFixedRows[index];
+          const maxHeight = Math.max(height, leftHeights[index] || 0, rightHeights[index] || 0, minLineHeight);
 
-          leftFixedRow && (leftFixedRow.style.height = 'auto');
-          rightFixedRow && (rightFixedRow.style.height = 'auto');
-
-          const maxHeight = Math.max(
-            height || 0,
-            leftFixedRow?.clientHeight || 0,
-            rightFixedRow?.clientHeight || 0,
-            props.minLineHeight || 0
-          );
-
-          if (leftFixedRow && leftFixedRow.clientHeight !== maxHeight) {
+          if (leftFixedRow && (leftHeights[index] || 0) !== maxHeight) {
             leftFixedRow.style.height = `${maxHeight}px`;
           }
 
@@ -737,7 +744,7 @@ export default defineComponent({
             row.style.height = `${maxHeight}px`;
           }
 
-          if (rightFixedRow && rightFixedRow.clientHeight !== maxHeight) {
+          if (rightFixedRow && (rightHeights[index] || 0) !== maxHeight) {
             rightFixedRow.style.height = `${maxHeight}px`;
           }
         });
