@@ -67,6 +67,29 @@ import {
   TABLE_VALIDATION_ROW_HEIGHT_KEY
 } from './validation-row-height';
 
+/**
+ * 表格 loading 遮罩。
+ * 只读取 loadingState.value，loading 切换时仅该组件重渲染；
+ * 避免把 loading 作为 DefaultTable 的渲染属性导致 vxe-table 全量重绘行列。
+ */
+const DefaultTableLoadingMask = defineComponent({
+  name: 'DefaultTableLoadingMask',
+  props: {
+    loadingState: {
+      type: Object as PropType<{ value: boolean } | undefined>,
+      default: undefined
+    }
+  },
+  setup(props) {
+    return () => {
+      if (!props.loadingState?.value) {
+        return null;
+      }
+      return createVNode('div', { class: 'default-table-loading-mask' }, [createVNode(OioSpin, { loading: true })]);
+    };
+  }
+});
+
 const SortDirections = {
   desc: EDirection.DESC,
   asc: EDirection.ASC
@@ -143,8 +166,8 @@ export default defineComponent({
     setTableInstance: {
       type: Function as PropType<(tableInstance: OioTableInstance | undefined) => void>
     },
-    loading: {
-      type: Boolean,
+    loadingState: {
+      type: Object as PropType<{ value: boolean } | undefined>,
       default: undefined
     },
     template: {
@@ -1189,7 +1212,9 @@ export default defineComponent({
 
     const tableProps: Record<string, unknown> = {
       ref: 'table',
-      loading: this.loading,
+      // 保持 OioSpin 包装结构（布局依赖 .ant-spin-nested-loading），但不通过它驱动 loading：
+      // loading 状态由独立的 DefaultTableLoadingMask 渲染，避免表格整体重渲染。
+      loading: false,
       size: TableSize.small,
       class: tableCustomClass,
       stripe,
@@ -1275,6 +1300,7 @@ export default defineComponent({
 
     const containerChildren: VNode[] = [];
     containerChildren.push(createVNode(OioTable, tableProps, tableSlots));
+    containerChildren.push(createVNode(DefaultTableLoadingMask, { loadingState: this.loadingState }));
 
     if (allowRowClick) {
       const clickSlot = DslRender.fetchVNodeSlots(this.template, ['click'])?.click;
@@ -1331,6 +1357,21 @@ export default defineComponent({
       text-overflow: unset;
       text-wrap: auto;
     }
+  }
+}
+
+.default-table .default-table-loading-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.45);
+
+  .oio-spin-loading {
+    height: 32px;
+    width: 32px;
   }
 }
 </style>

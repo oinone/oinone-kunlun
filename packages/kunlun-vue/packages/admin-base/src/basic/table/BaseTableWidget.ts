@@ -71,6 +71,19 @@ export interface TableBindingKeyboardConfig {
 const URL_SPLIT_SEPARATOR = ',';
 const ORDERING_SEPARATOR = ',';
 
+/**
+ * 不参与表格组件渲染（VNode props）的 widget 属性。
+ * 这些属性只在 widget 内部使用或变化频繁；作为渲染属性会触发 DefaultTable 重渲染，
+ * 进而导致 vxe-table 重绘全部行列。
+ */
+const TABLE_COMPONENT_EXCLUDED_PROPS = new Set([
+  'loading',
+  'searchBody',
+  'searchConditions',
+  'searchCondition',
+  'searchSortedDataSource'
+]);
+
 export class BaseTableWidget<
   Props extends BaseElementListViewWidgetProps = BaseElementListViewWidgetProps
 > extends BaseElementListViewWidget<Props> {
@@ -134,6 +147,28 @@ export class BaseTableWidget<
     } finally {
       this.skipTableInstanceSelectionSync = previous;
     }
+  }
+
+  /**
+   * 稳定的表格 loading 引用。
+   * 表格组件只读取该对象的 value 来渲染 loading 遮罩，对象引用本身不变化；
+   * 这样 loading 切换只会重渲染遮罩，不会触发 DefaultTable / vxe-table 全量行重绘。
+   */
+  @Widget.Reactive()
+  protected loadingState = { value: false };
+
+  @Widget.Watch('loading', { immediate: true })
+  protected watchLoadingState(loading: boolean) {
+    this.loadingState.value = loading;
+  }
+
+  /**
+   * loading / 搜索内部状态不作为表格组件的渲染属性传递：
+   * 属性值变化会触发 DefaultTable 重渲染，进而导致 vxe-table 重绘全部行列。
+   * loading 统一通过 {@link loadingState} 驱动遮罩。
+   */
+  protected getProps() {
+    return super.getProps().filter((displayName) => !TABLE_COMPONENT_EXCLUDED_PROPS.has(displayName));
   }
 
   @Widget.Reactive()
