@@ -705,9 +705,6 @@ export default defineComponent({
           }
         }
       }
-      // autoLineHeight 为 false 时下面会直接 return，校验行同步不能放在那个 return 之后
-      syncEditorValidationRowHeight(tableEle);
-
       // fixme @zbh 20260228 此处在处理多级表头高度时，无法判断单行高度和整体高度，暂时移除
       // const headerTable = tableEle.querySelector('.vxe-table--main-wrapper > .vxe-table--header-wrapper');
       // const fixedRightColumn = tableEle.querySelector(
@@ -726,6 +723,9 @@ export default defineComponent({
       // }
 
       if (!props.autoLineHeight) {
+        // 非自适应行高只同步校验行高，无需整表行高测量；
+        // auto 模式在行高回写后统一同步一次，避免同一轮计算中重复测量/写入。
+        syncEditorValidationRowHeight(tableEle);
         return;
       }
 

@@ -17,9 +17,7 @@ const VALIDATION_MESSAGE_SELECTOR = '.ant-form-item-explain';
  * @param tableEle 表格根节点
  */
 export function hasValidationRowHeightWork(tableEle: HTMLElement): boolean {
-  return (
-    !!tableEle.querySelector(VALIDATION_MESSAGE_SELECTOR) || !!tableEle.querySelector(`[${VALIDATION_ROW_HEIGHT_ATTR}]`)
-  );
+  return !!tableEle.querySelector(`${VALIDATION_MESSAGE_SELECTOR}, [${VALIDATION_ROW_HEIGHT_ATTR}]`);
 }
 
 /**

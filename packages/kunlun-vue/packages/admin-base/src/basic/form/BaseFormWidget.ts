@@ -35,11 +35,17 @@ export abstract class BaseFormWidget<
   }
 
   /**
-   * loading 不作为表单组件的渲染属性传递：属性值变化会触发 DefaultForm / DefaultDetail 重渲染，
+   * loading 不作为默认表单组件的渲染属性传递：属性值变化会触发 DefaultForm / DefaultDetail 重渲染，
    * 进而导致整个字段子树重绘。loading 统一通过 {@link loadingState} 驱动遮罩。
+   * 仅对 DefaultForm / DefaultDetail 生效；自定义表单组件（子类 setComponent）可能仍依赖 loading。
    */
   protected getProps() {
-    return super.getProps().filter((displayName) => displayName !== 'loading');
+    const props = super.getProps();
+    const componentName = (this.getComponent() as { name?: string } | undefined)?.name;
+    if (componentName !== 'DefaultForm' && componentName !== 'DefaultDetail') {
+      return props;
+    }
+    return props.filter((displayName) => displayName !== 'loading');
   }
 
   @Widget.Reactive()

@@ -1,6 +1,7 @@
 import { DEFAULT_SLOT_NAME, type DslDefinition, DslDefinitionType, ElementDslDefinition } from '@oinone/kunlun-dsl';
 import {
   type ActiveRecord,
+  ActiveRecordExtendKeys,
   type ActiveRecords,
   activeRecordsClone,
   ActiveRecordsOperator,
@@ -34,6 +35,7 @@ import {
   TableEditorCloseTrigger,
   TableEditorMode,
   TableEditorTrigger,
+  VXE_TABLE_X_ID,
   VxeTableHelper
 } from '@oinone/kunlun-vue-ui';
 import { ListSelectMode, OioNotification, StyleHelper } from '@oinone/kunlun-vue-ui-antd';
@@ -71,8 +73,11 @@ export interface TableBindingKeyboardConfig {
 const URL_SPLIT_SEPARATOR = ',';
 const ORDERING_SEPARATOR = ',';
 
+/** 默认表格组件名称。内部属性过滤仅对默认组件生效，避免影响自定义表格组件。 */
+const DEFAULT_TABLE_COMPONENT_NAME = 'DefaultTable';
+
 /**
- * 不参与表格组件渲染（VNode props）的 widget 属性。
+ * 不参与默认表格组件渲染（VNode props）的 widget 属性。
  * 这些属性只在 widget 内部使用或变化频繁；作为渲染属性会触发 DefaultTable 重渲染，
  * 进而导致 vxe-table 重绘全部行列。
  */
@@ -92,9 +97,28 @@ const TABLE_COMPONENT_EXCLUDED_PROPS = new Set([
  */
 function omitInternalRecordKeys(record: ActiveRecord): ActiveRecord {
   const result = { ...record };
-  delete result.__draftId;
-  delete result._X_ROW_KEY;
+  delete result[ActiveRecordExtendKeys.DRAFT_ID];
+  delete result[VXE_TABLE_X_ID];
   return result;
+}
+
+/**
+ * 复用旧行对象时，同步新记录中的内部行标识。
+ * 树/分组视图通过 __draftId / __parentDraftId 关联父子行，外部选中和更新逻辑也通过
+ * VxeTableHelper.getKey（优先读取 __draftId）匹配行；若保留上一次加载的标识，
+ * 复用行会与新记录（如 activeRecords）失联。_X_ROW_KEY 保持不变以复用 vxe 行 DOM。
+ */
+function adoptInternalRecordKeys(target: ActiveRecord, source: ActiveRecord) {
+  const draftId = source[ActiveRecordExtendKeys.DRAFT_ID];
+  if (draftId != null) {
+    target[ActiveRecordExtendKeys.DRAFT_ID] = draftId;
+  }
+  const parentDraftId = source[ActiveRecordExtendKeys.PARENT_DRAFT_ID];
+  if (parentDraftId != null) {
+    target[ActiveRecordExtendKeys.PARENT_DRAFT_ID] = parentDraftId;
+  } else if (target[ActiveRecordExtendKeys.PARENT_DRAFT_ID] != null) {
+    delete target[ActiveRecordExtendKeys.PARENT_DRAFT_ID];
+  }
 }
 
 export class BaseTableWidget<
@@ -124,8 +148,9 @@ export class BaseTableWidget<
    * 注意：activeRecords 仍然通过 reloadActiveRecords 更新并提交给 BaseView / ActionWidget，
    * 这里仅跳过回写 vxe 选中态（resetCheckboxRow）；否则大数据量全选会对同一批行
    * clear + set 两遍，额外触发 DOM 更新与样式重算。
+   * 子类可通过覆写该字段或 {@link withSkipTableInstanceSelectionSync} 调整该行为。
    */
-  private skipTableInstanceSelectionSync = false;
+  protected skipTableInstanceSelectionSync = false;
 
   public reloadActiveRecords(records: ActiveRecords | undefined) {
     super.reloadActiveRecords(records);
@@ -152,7 +177,7 @@ export class BaseTableWidget<
     }
   }
 
-  private withSkipTableInstanceSelectionSync(action: () => void) {
+  protected withSkipTableInstanceSelectionSync(action: () => void) {
     const previous = this.skipTableInstanceSelectionSync;
     this.skipTableInstanceSelectionSync = true;
     try {
@@ -176,12 +201,18 @@ export class BaseTableWidget<
   }
 
   /**
-   * loading / 搜索内部状态不作为表格组件的渲染属性传递：
+   * loading / 搜索内部状态不作为默认表格组件的渲染属性传递：
    * 属性值变化会触发 DefaultTable 重渲染，进而导致 vxe-table 重绘全部行列。
    * loading 统一通过 {@link loadingState} 驱动遮罩。
+   * 仅对 DefaultTable 生效；自定义表格组件（子类 setComponent）可能仍依赖
+   * loading / searchBody 等属性，保持原有传递行为。
    */
   protected getProps() {
-    return super.getProps().filter((displayName) => !TABLE_COMPONENT_EXCLUDED_PROPS.has(displayName));
+    const props = super.getProps();
+    if ((this.getComponent() as { name?: string } | undefined)?.name !== DEFAULT_TABLE_COMPONENT_NAME) {
+      return props;
+    }
+    return props.filter((displayName) => !TABLE_COMPONENT_EXCLUDED_PROPS.has(displayName));
   }
 
   /**
@@ -194,7 +225,7 @@ export class BaseTableWidget<
     super.reloadDataSource(this.reuseUnchangedRecords(records));
   }
 
-  private reuseUnchangedRecords(records: ActiveRecords | undefined): ActiveRecords | undefined {
+  protected reuseUnchangedRecords(records: ActiveRecords | undefined): ActiveRecords | undefined {
     const currentDataSource = this.getCurrentDataSource();
     if (records == null || !currentDataSource?.length) {
       return records;
@@ -208,15 +239,22 @@ export class BaseTableWidget<
     if (!currentRecordMap.size) {
       return records;
     }
+    // 同一条旧记录最多复用一次，避免数据源存在重复主键时多行指向同一个行对象
+    const reusedRecords = new Set<ActiveRecord>();
     const findReusableRecord = (record: ActiveRecord | undefined): ActiveRecord | undefined => {
       if (record?.id == null) {
         return undefined;
       }
       const previous = currentRecordMap.get(String(record.id));
-      if (!previous || previous === record) {
+      if (!previous || previous === record || reusedRecords.has(previous)) {
         return undefined;
       }
-      return isEqual(omitInternalRecordKeys(previous), omitInternalRecordKeys(record)) ? previous : undefined;
+      if (!isEqual(omitInternalRecordKeys(previous), omitInternalRecordKeys(record))) {
+        return undefined;
+      }
+      adoptInternalRecordKeys(previous, record);
+      reusedRecords.add(previous);
+      return previous;
     };
     if (Array.isArray(records)) {
       return records.map((record) => findReusableRecord(record) || record);
@@ -1498,25 +1536,28 @@ export class BaseTableWidget<
       this.enabledGroupView && Array.isArray(data)
         ? data.filter((record) => !record[GROUP_TREE_KEY.CHILDREN_KEY])
         : data;
-    this.withSkipTableInstanceSelectionSync(() => {
-      super.onCheckedChange(records, event);
-    });
+    const action = () => super.onCheckedChange(records, event);
+    // 仅 vxe 自身交互（携带 event）时选中态已由表格更新，可跳过回写；
+    // 程序化调用（如 checkboxAllCallChaining、自定义操作）不携带 event，仍需回写 vxe 选中态。
+    if (event) {
+      this.withSkipTableInstanceSelectionSync(action);
+    } else {
+      action();
+    }
   }
 
   @Widget.Method()
   public onCheckedAllChange(selected: boolean, data: ActiveRecord[], event?: CheckedChangeEvent) {
-    if (selected) {
-      const records =
-        this.enabledGroupView && Array.isArray(data)
-          ? data.filter((record) => !record[GROUP_TREE_KEY.CHILDREN_KEY])
-          : data;
-      this.withSkipTableInstanceSelectionSync(() => {
-        super.onCheckedAllChange(selected, records, event);
-      });
+    const records =
+      selected && this.enabledGroupView && Array.isArray(data)
+        ? data.filter((record) => !record[GROUP_TREE_KEY.CHILDREN_KEY])
+        : data;
+    const action = () => super.onCheckedAllChange(selected, records, event);
+    // 同上：仅跳过 vxe 用户交互触发的回写，程序化调用仍需同步 vxe 选中态。
+    if (event) {
+      this.withSkipTableInstanceSelectionSync(action);
     } else {
-      this.withSkipTableInstanceSelectionSync(() => {
-        super.onCheckedAllChange(selected, data, event);
-      });
+      action();
     }
   }
 
