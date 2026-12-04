@@ -78,11 +78,24 @@ const ORDERING_SEPARATOR = ',';
  */
 const TABLE_COMPONENT_EXCLUDED_PROPS = new Set([
   'loading',
+  'activeRecords',
+  'currentActiveRecords',
   'searchBody',
   'searchConditions',
   'searchCondition',
   'searchSortedDataSource'
 ]);
+
+/**
+ * 剔除前端内部字段，用于比较两行数据是否一致。
+ * __draftId 每次数据加载都会重新生成，_X_ROW_KEY 是 vxe-table 内部行标识，均不参与比较。
+ */
+function omitInternalRecordKeys(record: ActiveRecord): ActiveRecord {
+  const result = { ...record };
+  delete result.__draftId;
+  delete result._X_ROW_KEY;
+  return result;
+}
 
 export class BaseTableWidget<
   Props extends BaseElementListViewWidgetProps = BaseElementListViewWidgetProps
@@ -169,6 +182,46 @@ export class BaseTableWidget<
    */
   protected getProps() {
     return super.getProps().filter((displayName) => !TABLE_COMPONENT_EXCLUDED_PROPS.has(displayName));
+  }
+
+  /**
+   * 刷新数据时尽量复用内容未变化的行对象。
+   * vxe-table 通过行对象上的 _X_ROW_KEY 识别行，整体替换为全新对象会让所有行组件销毁重建
+   * （200 行 × N 列时渲染成本很高）。按主键匹配并比较业务字段，内容未变化时沿用旧对象，
+   * 使 vxe-table 复用行 DOM 与单元格组件；内容变化或缺少主键的行保持原行为。
+   */
+  public reloadDataSource(records: ActiveRecords | undefined) {
+    super.reloadDataSource(this.reuseUnchangedRecords(records));
+  }
+
+  private reuseUnchangedRecords(records: ActiveRecords | undefined): ActiveRecords | undefined {
+    const currentDataSource = this.getCurrentDataSource();
+    if (records == null || !currentDataSource?.length) {
+      return records;
+    }
+    const currentRecordMap = new Map<string, ActiveRecord>();
+    for (const record of currentDataSource) {
+      if (record?.id != null) {
+        currentRecordMap.set(String(record.id), record);
+      }
+    }
+    if (!currentRecordMap.size) {
+      return records;
+    }
+    const findReusableRecord = (record: ActiveRecord | undefined): ActiveRecord | undefined => {
+      if (record?.id == null) {
+        return undefined;
+      }
+      const previous = currentRecordMap.get(String(record.id));
+      if (!previous || previous === record) {
+        return undefined;
+      }
+      return isEqual(omitInternalRecordKeys(previous), omitInternalRecordKeys(record)) ? previous : undefined;
+    };
+    if (Array.isArray(records)) {
+      return records.map((record) => findReusableRecord(record) || record);
+    }
+    return findReusableRecord(records) || records;
   }
 
   @Widget.Reactive()
