@@ -907,9 +907,36 @@ export default defineComponent({
       }
     );
 
+    /**
+     * 判断两次数据源是否包含同一批行对象（含顺序）。
+     * 刷新复用未变化行对象时，行高与列高都没有变化，可以跳过整表测量。
+     */
+    let lastCalcDataSource: ActiveRecord[] | undefined;
+    const isSameDataSourceRows = (
+      previous: ActiveRecord[] | undefined,
+      current: ActiveRecord[] | undefined
+    ): boolean => {
+      if (previous === current) {
+        return true;
+      }
+      if (!previous || !current || previous.length !== current.length) {
+        return false;
+      }
+      for (let index = 0; index < previous.length; index++) {
+        if (previous[index] !== current[index]) {
+          return false;
+        }
+      }
+      return true;
+    };
+
     const stop = watch(
       () => props.dataSource,
       (v) => {
+        if (isSameDataSourceRows(lastCalcDataSource, v)) {
+          return;
+        }
+        lastCalcDataSource = v ? [...v] : v;
         if (v && v.length) {
           nextTick(() => {
             calcTableColumnHeight();
