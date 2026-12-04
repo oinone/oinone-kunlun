@@ -62,6 +62,7 @@ import DefaultTableClickContainer from './DefaultTableClickContainer.vue';
 import DefaultTableFooterOperator from './DefaultTableFooterOperator.vue';
 import DefaultTableGroupCollapse from './DefaultTableGroupCollapse.vue';
 import {
+  hasValidationRowHeightWork,
   pickNonValidationColumn,
   syncValidationRowHeights,
   TABLE_VALIDATION_ROW_HEIGHT_KEY
@@ -667,6 +668,10 @@ export default defineComponent({
      * 不把结果写进 calcHeight，避免无校验行被一起撑高。
      */
     const syncEditorValidationRowHeight = (tableEle: HTMLElement) => {
+      // 没有校验文案、也没有本功能写过的行内高度时直接跳过，避免无校验表格每次都做基准行高测量。
+      if (!hasValidationRowHeightWork(tableEle)) {
+        return;
+      }
       syncValidationRowHeights(tableEle, {
         baselinePx: readBaselinePx(tableEle),
         minLineHeight: props.minLineHeight || 0

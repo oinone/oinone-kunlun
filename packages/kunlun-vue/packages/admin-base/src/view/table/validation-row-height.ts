@@ -9,6 +9,19 @@ export const TABLE_VALIDATION_ROW_HEIGHT_KEY = 'defaultTableSyncValidationRowHei
 /** 标记本功能写过行内高度的行，清除时只处理这些行 */
 export const VALIDATION_ROW_HEIGHT_ATTR = 'data-validation-row-height';
 
+const VALIDATION_MESSAGE_SELECTOR = '.ant-form-item-explain';
+
+/**
+ * 表格中是否存在需要同步的行高（有校验文案，或之前写过行内高度）。
+ * 没有时调用方可以跳过基准行高测量，避免无校验表格在每次数据变化时多一次强制布局。
+ * @param tableEle 表格根节点
+ */
+export function hasValidationRowHeightWork(tableEle: HTMLElement): boolean {
+  return (
+    !!tableEle.querySelector(VALIDATION_MESSAGE_SELECTOR) || !!tableEle.querySelector(`[${VALIDATION_ROW_HEIGHT_ATTR}]`)
+  );
+}
+
 /**
  * 这一列能不能拿来采样全表基准行高。
  * 带校验文案，或已经被校验行高撑开的行，都不能写入全表行高。
@@ -22,7 +35,7 @@ export function isValidationHeightSource(column: Element): boolean {
   if (row.hasAttribute(VALIDATION_ROW_HEIGHT_ATTR)) {
     return true;
   }
-  return !!row.querySelector('.ant-form-item-explain');
+  return !!row.querySelector(VALIDATION_MESSAGE_SELECTOR);
 }
 
 /**
@@ -144,14 +157,17 @@ export function syncValidationRowHeights(tableEle: HTMLElement, options: SyncVal
   const rightAligned = rightRows.length === 0 || rightRows.length === mainRows.length;
   const floor = Math.max(options.baselinePx || 0, options.minLineHeight || 0);
 
+  // 第一轮只读：先收集所有校验行的高度，普通行留到写入阶段清理。
+  // 避免“写一行 -> 读下一行”交替触发强制布局（校验行较多时表现为长时间样式重算）。
+  const pendingHeights: { row: HTMLElement; leftRow?: HTMLElement; rightRow?: HTMLElement; height: number }[] = [];
+  const clearedRows: { row: HTMLElement; leftRow?: HTMLElement; rightRow?: HTMLElement }[] = [];
+
   for (let index = 0; index < mainRows.length; index++) {
     const row = mainRows[index];
     const leftRow = leftAligned ? leftRows[index] : undefined;
     const rightRow = rightAligned ? rightRows[index] : undefined;
-    if (!row.querySelector('.ant-form-item-explain')) {
-      clearValidationRowHeight(row);
-      clearValidationRowHeight(leftRow);
-      clearValidationRowHeight(rightRow);
+    if (!row.querySelector(VALIDATION_MESSAGE_SELECTOR)) {
+      clearedRows.push({ row, leftRow, rightRow });
       continue;
     }
     const nextHeight = Math.ceil(
@@ -160,12 +176,24 @@ export function syncValidationRowHeights(tableEle: HTMLElement, options: SyncVal
     if (nextHeight <= 0) {
       continue;
     }
-    applyValidationRowHeight(row, nextHeight);
+    pendingHeights.push({ row, leftRow, rightRow, height: nextHeight });
+  }
+
+  // 第二轮只写：先清理不再有校验文案的行，再统一回写校验行高度。
+  for (let index = 0; index < clearedRows.length; index++) {
+    const { row, leftRow, rightRow } = clearedRows[index];
+    clearValidationRowHeight(row);
+    clearValidationRowHeight(leftRow);
+    clearValidationRowHeight(rightRow);
+  }
+  for (let index = 0; index < pendingHeights.length; index++) {
+    const { row, leftRow, rightRow, height } = pendingHeights[index];
+    applyValidationRowHeight(row, height);
     if (leftRow) {
-      applyValidationRowHeight(leftRow, nextHeight);
+      applyValidationRowHeight(leftRow, height);
     }
     if (rightRow) {
-      applyValidationRowHeight(rightRow, nextHeight);
+      applyValidationRowHeight(rightRow, height);
     }
   }
 }
