@@ -21,6 +21,27 @@ export abstract class BaseFormWidget<
     this.formInstance = formInstance;
   }
 
+  /**
+   * 稳定的表单 loading 引用。
+   * 表单组件只读取该对象的 value 来渲染 loading 遮罩，对象引用本身不变化；
+   * 这样 loading 切换只会重渲染遮罩，不会触发表单组件及其字段子树（含内嵌表格）整体重绘。
+   */
+  @Widget.Reactive()
+  protected loadingState = { value: false };
+
+  @Widget.Watch('loading', { immediate: true })
+  protected watchLoadingState(loading: boolean) {
+    this.loadingState.value = loading;
+  }
+
+  /**
+   * loading 不作为表单组件的渲染属性传递：属性值变化会触发 DefaultForm / DefaultDetail 重渲染，
+   * 进而导致整个字段子树重绘。loading 统一通过 {@link loadingState} 驱动遮罩。
+   */
+  protected getProps() {
+    return super.getProps().filter((displayName) => displayName !== 'loading');
+  }
+
   @Widget.Reactive()
   @Widget.Inject()
   protected dataPath: string | undefined;

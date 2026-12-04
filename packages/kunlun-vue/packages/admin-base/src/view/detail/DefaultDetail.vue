@@ -25,6 +25,10 @@ export default defineComponent({
     formData: {
       type: Object,
       default: () => ({})
+    },
+    loadingState: {
+      type: Object as PropType<{ value: boolean } | undefined>,
+      default: undefined
     }
   },
   render() {
@@ -38,7 +42,8 @@ export default defineComponent({
         ),
         template: this.template,
         inline: this.inline,
-        formData: this.formData
+        formData: this.formData,
+        loadingState: this.loadingState
       },
       PropRecordHelper.collectionSlots(this.$slots, [
         {

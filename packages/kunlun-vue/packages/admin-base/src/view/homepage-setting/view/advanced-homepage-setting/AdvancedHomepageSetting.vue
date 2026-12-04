@@ -116,6 +116,11 @@ export default defineComponent({
 
     handleAdd: {
       type: Function
+    },
+    // 由 BaseFormWidget.loadingState 传入，当前组件未使用（避免作为 DOM attr 透传）
+    loadingState: {
+      type: Object as PropType<{ value: boolean } | undefined>,
+      default: undefined
     }
   },
   setup(props) {
